@@ -3,6 +3,8 @@
 //go:build mage
 // +build mage
 
+//mage:multiline
+
 package main
 
 import (
@@ -12,23 +14,23 @@ import (
 
 type Examples mg.Namespace
 
-// Init Initialize a new project from the template, parameters: project_id builder_token output
+// Init Initialize a new project from the template,
+// parameters: project_id builder_token output
 //
 // Example of use
 // init 012345678 sampleToken /tmp/sample-project
-func Init(projectID, builderToken, output string) error {
-	return sh.RunV("go", "run", "./tools/init.go", projectID, builderToken, output)
-}
-
-// InitWithModuleName Initialize a new project from the template using a custom module name, parameters: project_id builder_token output module_name
-//
-// Example of use
+// or
 // init 012345678 sampleToken /tmp/sample-project github.com/sample-organization/sample-project
-func InitWithModuleName(projectID, builderToken, output, moduleName string) error {
-	return sh.RunV("go", "run", "./tools/init.go", projectID, builderToken, output, moduleName)
+func Init(projectID, builderToken, output string, moduleName *string) error {
+	args := []string{"run", "./tools/init.go", projectID, builderToken, output}
+	if moduleName != nil {
+		args = append(args, *moduleName)
+	}
+	return sh.RunV("go", args...)
 }
 
-// Install Copy the examples to a new directory, parameters: project_id builder_token output
+// Install Copy the examples to a new directory,
+// parameters: project_id builder_token output
 //
 // Example of use
 // install 012345678 sampleToken /tmp/examples-project
