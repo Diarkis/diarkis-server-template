@@ -12,7 +12,6 @@ import (
 	"github.com/Diarkis/diarkis/diarkisexec"
 	"github.com/Diarkis/diarkis/log"
 	"github.com/Diarkis/diarkis/matching"
-	"github.com/Diarkis/diarkis/mesh"
 	"github.com/Diarkis/diarkis/server"
 	"github.com/Diarkis/diarkis/session"
 	"github.com/Diarkis/diarkis/user"
@@ -27,9 +26,25 @@ const (
 	teamVsTeamSize = 2
 	teamMaxMembers = 3
 	ticketDuration = 15 // 15 seconds
-	meshAddrKey = "meshAddr"
-	teamMembersKey = "teamMembers"
 )
+
+type ticketAppData struct {
+	MemberIDs []string `json:"ids"`
+	MeshAddrs []string `json:"addrs,omitempty"`
+}
+
+func encodeTicketAppData(memberIDs []string, meshAddrs []string) []byte {
+	b, _ := json.Marshal(ticketAppData{MemberIDs: memberIDs, MeshAddrs: meshAddrs})
+	return b
+}
+
+func decodeTicketAppData(holder *matching.TicketHolder) ticketAppData {
+	var data ticketAppData
+	if holder != nil && len(holder.ApplicationData) > 0 {
+		_ = json.Unmarshal(holder.ApplicationData, &data)
+	}
+	return data
+}
 
 func main() {
 	logConfigPath := "configs/shared/log.json"
@@ -44,10 +59,6 @@ func main() {
 	diarkisexec.SetupDiarkisUDPServer("configs/udp/main.json")
 
 	diarkisexec.SetServerCommandHandler(common.AppVersion, common.MatchingStartCmd, handleStartMatching)
-
-	user.OnNewConnection(func(userData *user.User) {
-		userData.SetAsString(meshAddrKey, mesh.GetMyEndPoint())
-	})
 
 	setupMatching()
 
@@ -85,22 +96,33 @@ func setupMatching() {
 	}
 
 	matching.SetOnTicketCompleteWithProfileID(common.TeamTicketType, func(ticketProps *matching.TicketProperties, owner *user.User, tag []string, profileID string) []byte {
-		clients, _ := matching.GetTicketMemberClients(common.TeamTicketType, owner)
-		memberIDs := make([]string, 0, len(clients))
+		memberIDs := []string{owner.ID}
 		otherIDs := []string{}
 		otherAddrs := []string{}
-		for _, c := range clients {
-			memberIDs = append(memberIDs, c.ID)
-			if c.ID == owner.ID {
-				continue
+		addMember := func(id, addr string) {
+			if slices.Contains(memberIDs, id) {
+				return
 			}
-			addr, _ := c.UserData[meshAddrKey].(string)
-			otherIDs = append(otherIDs, c.ID)
+			memberIDs = append(memberIDs, id)
+			otherIDs = append(otherIDs, id)
 			otherAddrs = append(otherAddrs, addr)
 		}
+		addParty := func(holder *matching.TicketHolder) {
+			party := decodeTicketAppData(holder)
+			for i, id := range party.MemberIDs {
+				if i < len(party.MeshAddrs) {
+					addMember(id, party.MeshAddrs[i])
+				}
+			}
+		}
+		addParty(ticketProps.GetOwner())
+		for uid, holder := range ticketProps.GetAllCandidates() {
+			addMember(uid, holder.MeshEndPoint)
+			addParty(holder)
+		}
 		slices.Sort(memberIDs)
-		logger.Infof("team ticket complete", "owner", owner.ID, "members", memberIDs)
-		setTeamMembers(owner, memberIDs)
+		ticketMemberIDs, _ := matching.GetTicketMemberIDs(common.TeamTicketType, owner)
+		logger.Infof("team ticket complete", "owner", owner.ID, "members", memberIDs, "ticketMembers", ticketMemberIDs)
 
 		setOnLeaveTicketRoom(common.TeamTicketType, owner)
 
@@ -113,7 +135,7 @@ func setupMatching() {
 
 		// Once the team has been created, the owner starts a new ticket to match
 		// against another team. The other team members join the battle ticket with the owner.
-		if err := startBattleTicket(owner, otherIDs, otherAddrs); err != nil {
+		if err := startBattleTicket(owner, otherIDs, otherAddrs, memberIDs); err != nil {
 			logger.Error("failed to start battle ticket. %v", err)
 		}
 
@@ -138,9 +160,7 @@ func setupMatching() {
 	matching.SetOnTicketCompleteWithProfileID(common.BattleTicketType, func(ticketProps *matching.TicketProperties, owner *user.User, tag []string, profileID string) []byte {
 		// All members of both teams are in the battle ticket.
 		battleMembers, _ := matching.GetTicketMemberIDs(common.BattleTicketType, owner)
-
-		// Owner team, and the other team = everyone else in the battle ticket.
-		ownerTeam := getTeamMembers(owner)
+		ownerTeam := decodeTicketAppData(ticketProps.GetOwner()).MemberIDs
 		otherTeam := slices.DeleteFunc(slices.Clone(battleMembers), func(id string) bool { return slices.Contains(ownerTeam, id) })
 		slices.Sort(ownerTeam)
 		slices.Sort(otherTeam)
@@ -181,6 +201,10 @@ func handleStartMatching(ver uint8, cmd uint16, payload []byte, userData *user.U
 			respondError(userData, ver, cmd, fmt.Errorf("fail to get party members. %w", err), next)
 			return
 		}
+		if len(members) > teamMaxMembers {
+			respondError(userData, ver, cmd, fmt.Errorf("party has too many members. party: %d, team max: %d", len(members), teamMaxMembers), next)
+			return
+		}
 		memberIDs := []string{}
 		meshAddrs := []string{}
 		for _, m := range members {
@@ -198,8 +222,7 @@ func startMatching(owner *user.User, memberIDs []string, meshAddrs []string, ver
 	var err error
 	if 1+len(memberIDs) >= teamMaxMembers {
 		logger.Infof("party is full, skip team ticket", "owner", owner.ID, "members", memberIDs)
-		setTeamMembers(owner, append([]string{owner.ID}, memberIDs...))
-		err = startBattleTicket(owner, memberIDs, meshAddrs)
+		err = startBattleTicket(owner, memberIDs, meshAddrs, append([]string{owner.ID}, memberIDs...))
 	} else {
 		err = startTeamTicket(owner, memberIDs, meshAddrs)
 	}
@@ -219,19 +242,6 @@ func respondError(userData *user.User, ver uint8, cmd uint16, err error, next fu
 	})
 	userData.ServerRespond(b, ver, cmd, server.Bad, true)
 	next(err)
-}
-
-func setTeamMembers(owner *user.User, memberIDs []string) {
-	b, _ := json.Marshal(memberIDs)
-	owner.SetAsString(teamMembersKey, string(b))
-}
-
-func getTeamMembers(owner *user.User) []string {
-	var memberIDs []string
-	if v, ok := owner.GetAsString(teamMembersKey); ok {
-		_ = json.Unmarshal([]byte(v), &memberIDs)
-	}
-	return memberIDs
 }
 
 func newTicketMembers(memberIDs []string, meshAddrs []string) *matching.TicketMembers {
@@ -255,6 +265,7 @@ func startTeamTicket(owner *user.User, memberIDs []string, meshAddrs []string) e
 			HowMany:          20,
 			AddProperties:    map[string]int{"level": 1},
 			SearchProperties: map[string][]int{"level": {1}},
+			ApplicationData:  encodeTicketAppData(memberIDs, meshAddrs),
 		},
 		TicketMembers: newTicketMembers(memberIDs, meshAddrs),
 	}
@@ -262,7 +273,7 @@ func startTeamTicket(owner *user.User, memberIDs []string, meshAddrs []string) e
 	return matching.StartTicketWithOptions(common.TeamTicketType, owner, options)
 }
 
-func startBattleTicket(owner *user.User, memberIDs []string, meshAddrs []string) error {
+func startBattleTicket(owner *user.User, memberIDs []string, meshAddrs []string, teamIDs []string) error {
 	searchTries := rand.Intn(10-1) + 1
 	emptySearches := rand.Intn(searchTries) + 1
 	options := &matching.TicketOptions{
@@ -276,9 +287,10 @@ func startBattleTicket(owner *user.User, memberIDs []string, meshAddrs []string)
 			HowMany:          20,
 			AddProperties:    map[string]int{"level": 1},
 			SearchProperties: map[string][]int{"level": {1}},
+			ApplicationData:  encodeTicketAppData(teamIDs, nil),
 		},
 		TicketMembers: newTicketMembers(memberIDs, meshAddrs),
 	}
-	logger.Infof("start battle ticket", "owner", owner.ID, "members", memberIDs, "meshAddrs", meshAddrs)
+	logger.Infof("start battle ticket", "owner", owner.ID, "members", memberIDs, "meshAddrs", meshAddrs, "team", teamIDs)
 	return matching.StartTicketWithOptions(common.BattleTicketType, owner, options)
 }

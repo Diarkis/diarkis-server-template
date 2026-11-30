@@ -39,6 +39,8 @@ Matchmaking is done in **(2)** steps with **(2)** ticket types.
 - The party owner (or the solo user) starts a team ticket with `matching.StartTicketWithOptions`.
   The party members are given as `TicketMembers`, so they join the ticket from the start.
   Only the remaining seats are filled by other users.
+- The party members and their mesh addresses are also stored in the ticket's `ApplicationData`.
+- If the party has more members than setting, matchmaking fails with an error.
 - If the party already fills a team (3 members), the team ticket is skipped and the party goes
   straight to battle matchmaking.
 
@@ -46,9 +48,13 @@ Matchmaking is done in **(2)** steps with **(2)** ticket types.
 
 - Once the team is complete, the team owner starts a battle ticket. All the team members are given
   as `TicketMembers`, so the battle ticket contains all the users of both teams.
-- The mesh address of a team member who joined the team ticket alone (not a party member) is read
-  from the ticket: each user stores the mesh address of its server as a user property
-  (`meshAddr`) when it connects, and the property is copied to the ticket.
+- The team members and their mesh addresses are read from the team ticket holders
+  (`ticketProps.GetOwner()` and `ticketProps.GetAllCandidates()`): the holder's own mesh address is
+  `TicketHolder.MeshEndPoint`, and the holder's party members are in `TicketHolder.ApplicationData`.
+- All the team members are stored in the battle ticket's `ApplicationData`, so that the owner's team
+  can be told apart from the other team when the battle ticket is complete.
+- Since `ApplicationData` belongs to the ticket, it is discarded together with the ticket. No user
+  property is used, so there is nothing to clean up afterwards.
 
 #### 4. Notify the result with `matching.TicketBroadcast`
 
