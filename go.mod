@@ -4,4 +4,6 @@ go 1.26
 
 toolchain go1.26.10
 
-require github.com/magefile/mage v1.15.0
+require github.com/magefile/mage v1.17.2
+
+tool github.com/magefile/mage
