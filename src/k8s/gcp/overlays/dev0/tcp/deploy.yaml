@@ -13,7 +13,7 @@ spec:
             limits:
               cpu: "1"
             requests:
-              cpu: "1"
+              cpu: "1" # EDIT HERE
           securityContext:
             runAsUser: 1000
             readOnlyRootFilesystem: true
