@@ -25,12 +25,12 @@ GKE で Diarkis を動作させるためのインフラの構築手順及び、K
 
 ### 必要なツール
 
-| ツール | 用途 | 確認コマンド |
-|---|---|---|
-| Google Cloud CLI（gcloud） | GCP の操作 | `gcloud version` |
-| kubectl | Kubernetes の操作 | `kubectl version --client` |
-| gke-gcloud-auth-plugin | kubectl から GKE への認証 | `gke-gcloud-auth-plugin --version` |
-| Docker| コンテナイメージのビルドと push | `docker buildx version` |
+| ツール                     | 用途                            | 確認コマンド                       |
+| -------------------------- | ------------------------------- | ---------------------------------- |
+| Google Cloud CLI（gcloud） | GCP の操作                      | `gcloud version`                   |
+| kubectl                    | Kubernetes の操作               | `kubectl version --client`         |
+| gke-gcloud-auth-plugin     | kubectl から GKE への認証       | `gke-gcloud-auth-plugin --version` |
+| Docker                     | コンテナイメージのビルドと push | `docker buildx version`            |
 
 #### 1. gcloud と Docker をインストールする
 
@@ -199,7 +199,6 @@ e2-medium などの共有コアのマシンでは、Pod に割り当て可能な
 - `k8s/gcp/overlays/dev0/udp/deploy.yaml`
 - `k8s/gcp/overlays/dev0/tcp/deploy.yaml`
 
-
 ## インフラ構築手順 4 - GKE クラスタへの接続
 
 kubectl に認証を通します。
@@ -217,7 +216,7 @@ kubectl get nodes -L cloud.google.com/private-node
 ## インフラ構築手順 5 - Diarkis CLI を使ってイメージをビルド
 
 > 以降の手順は、テンプレートから生成したプロジェクトのディレクトリで実行します。
-プロジェクトの生成（`make init`）にはビルドトークンが必要です。生成方法はテンプレートリポジトリの README を参照してください。
+> プロジェクトの生成（`make init`）にはビルドトークンが必要です。生成方法はテンプレートリポジトリの README を参照してください。
 
 Makefile とマニフェストに GCP のプロジェクト ID を設定します。
 
@@ -318,10 +317,10 @@ gcloud container node-pools list --project $PROJECT_ID --cluster $CLUSTER_NAME -
 
 以下のようになっていれば OK です。
 
-| ノードプール | TAGS | PRIVATE_NODES | AUTOSCALING |
-|---|---|---|---|
-| Public | `['diarkis']` | 空欄または `False` | `True` |
-| Private | 空欄 | `True` | `True` |
+| ノードプール | TAGS          | PRIVATE_NODES      | AUTOSCALING |
+| ------------ | ------------- | ------------------ | ----------- |
+| Public       | `['diarkis']` | 空欄または `False` | `True`      |
+| Private      | 空欄          | `True`             | `True`      |
 
 クラスタ全体の設定を確認します。
 
@@ -331,12 +330,12 @@ gcloud container clusters describe $CLUSTER_NAME --project $PROJECT_ID --locatio
 
 出力の中で、以下の値になっていれば OK です
 
-| 項目 | 確認する値 |
-|---|---|
-| VPC ネイティブ | `ipAllocationPolicy.useIpAliases: true` |
-| Dataplane V2 | `networkConfig.datapathProvider: ADVANCED_DATAPATH` |
-| Cloud DNS | `networkConfig.dnsConfig.clusterDns: CLOUD_DNS`、`clusterDnsScope: CLUSTER_SCOPE` |
-| NodeLocal DNSCache | `addonsConfig.dnsCacheConfig.enabled: true` |
-| HTTP ロードバランシング | `addonsConfig.httpLoadBalancing` に `disabled: true` がないこと |
-| HPA | `addonsConfig.horizontalPodAutoscaling` に `disabled: true` がないこと |
-| Managed Service for Prometheus | `monitoringConfig.managedPrometheusConfig.enabled: true` |
+| 項目                           | 確認する値                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------------- |
+| VPC ネイティブ                 | `ipAllocationPolicy.useIpAliases: true`                                           |
+| Dataplane V2                   | `networkConfig.datapathProvider: ADVANCED_DATAPATH`                               |
+| Cloud DNS                      | `networkConfig.dnsConfig.clusterDns: CLOUD_DNS`、`clusterDnsScope: CLUSTER_SCOPE` |
+| NodeLocal DNSCache             | `addonsConfig.dnsCacheConfig.enabled: true`                                       |
+| HTTP ロードバランシング        | `addonsConfig.httpLoadBalancing` に `disabled: true` がないこと                   |
+| HPA                            | `addonsConfig.horizontalPodAutoscaling` に `disabled: true` がないこと            |
+| Managed Service for Prometheus | `monitoringConfig.managedPrometheusConfig.enabled: true`                          |
