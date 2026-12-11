@@ -25,21 +25,21 @@ endif
 build-local: ## Build server binary for local use
 	echo "Build server binaries for local use"
 	rm -rfv remote_bin/*
-	$(DIARKIS_CLI) build -c $(BUILD_CONFIG) --host v3.builder.diarkis.io
+	$(DIARKIS_CLI) build -c $(BUILD_CONFIG) --host v4.builder.diarkis.io
 	chmod -R 700 remote_bin/
 
 .PHONY: build-linux
 build-linux: ## Build server binary for linux or container environment
 	echo "Build server binaries"
 	rm -rfv remote_bin/*
-	$(DIARKIS_CLI) build -c ./build/linux-build.yml --host v3.builder.diarkis.io
+	$(DIARKIS_CLI) build -c ./build/linux-build.yml --host v4.builder.diarkis.io
 	chmod -R 700 remote_bin/
 
 .PHONY: build-mac
 build-mac: ## Build server binary for mac use
 	echo "Build server binaries"
 	rm -rfv remote_bin/*
-	$(DIARKIS_CLI) build -c ./build/mac-build.yml --host v3.builder.diarkis.io
+	$(DIARKIS_CLI) build -c ./build/mac-build.yml --host v4.builder.diarkis.io
 	chmod -R 700 remote_bin/
 
 .PHONY: server
