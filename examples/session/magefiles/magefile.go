@@ -5,4 +5,4 @@
 
 package main
 
-const rootDir = "../.."
+const rootDir = ".."

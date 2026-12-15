@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/Diarkis/diarkis-server-template/examples/matching/session/protocol"
+	"github.com/Diarkis/diarkis-server-template/examples/session/protocol"
 	"github.com/Diarkis/diarkis/client/go/modules/session"
 	"github.com/Diarkis/diarkis/client/go/test/cli"
 )

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/Diarkis/diarkis"
-	"github.com/Diarkis/diarkis-server-template/examples/matching/session/protocol"
+	"github.com/Diarkis/diarkis-server-template/examples/session/protocol"
 	"github.com/Diarkis/diarkis/diarkisexec"
 	"github.com/Diarkis/diarkis/log"
 	"github.com/Diarkis/diarkis/mesh"

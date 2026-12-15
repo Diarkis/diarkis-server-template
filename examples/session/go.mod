@@ -1,4 +1,4 @@
-module github.com/Diarkis/diarkis-server-template/examples/matching/session
+module github.com/Diarkis/diarkis-server-template/examples/session
 
 go 1.26.10
 
