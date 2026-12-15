@@ -110,6 +110,11 @@ spec:
               mountPath: /tmp
       nodeSelector:
         cloud.google.com/private-node: "false"
+      tolerations:
+        - key: kubernetes.io/arch
+          operator: Equal
+          value: arm64
+          effect: NoSchedule
       volumes:
         - name: shared-conf
           configMap:
