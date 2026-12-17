@@ -649,6 +649,11 @@ var allMetrics = []MetricsCollector{
 	customMetrics,
 }
 
+// RegisterCollector はシナリオ専用のコレクターをレポートに加える。シナリオの開始前に init から呼ぶ。
+func RegisterCollector(c MetricsCollector) {
+	allMetrics = append(allMetrics, c)
+}
+
 func PrintAllMetrics() {
 	for _, metrics := range allMetrics {
 		metrics.Print()

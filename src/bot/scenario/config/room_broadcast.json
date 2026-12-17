@@ -1,0 +1,21 @@
+{
+  "RoomBroadcast64": {
+    "serverType": "UDP",
+    "userID": {
+      "defaultValue": "1000000000000000",
+      "isSequential": true
+    },
+    "interval": 20,
+    "duration": 300,
+    "idleDuration": 60,
+    "logLevel": 60,
+    "udpSendInterval": 50,
+    "roomMaxMembers": 64,
+    "roomTTL": 60,
+    "broadcastInterval": 0,
+    "messagesPerSec": 2,
+    "messageSize": 100,
+    "reliable": false,
+    "opTimeout": 15
+  }
+}
