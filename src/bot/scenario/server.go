@@ -162,7 +162,7 @@ func handleCancel(w http.ResponseWriter, r *http.Request) {
 
 }
 
-// handleScale は実行中のシナリオのクライアント数を、指定した合計数まで増やす。
+// handleScale increases the number of clients in the running scenario to the specified total.
 func handleScale(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		w.WriteHeader(http.StatusMethodNotAllowed)

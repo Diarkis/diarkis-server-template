@@ -21,49 +21,49 @@ import (
 )
 
 const (
-	// メッセージの先頭 8 バイトは送信時刻（Unix ナノ秒）。
+	// The first 8 bytes of a message contain the send time in Unix nanoseconds.
 	roomBroadcastHeaderSize = 8
 	roomBroadcastMaxRetry   = 3
-	// オーナーが目的のサーバーに当たるまで、エンドポイントを取得し直す回数の上限。
+	// The maximum number of times that an owner gets an endpoint to find the target server.
 	roomBroadcastMaxEndpointTry = 50
 )
 
-// RoomBroadcastScenarioParams は RoomBroadcast シナリオの設定。
+// RoomBroadcastScenarioParams contains the parameters of the RoomBroadcast scenario.
 //
-// クライアントは index の順に RoomMaxMembers 人ずつ Room に入る。Room の最初のクライアントがオーナーになる。
-// 各クライアントは Room に入った直後から、シナリオが終わるまで broadcast を続ける。
-// 途中で /scale/ でクライアントを足すと、最後の Room が埋まってから次の Room を作る。
+// The clients join the rooms in index order. Each room has RoomMaxMembers clients. The first client of a room is the owner.
+// Each client sends broadcasts from the time it joins a room until the scenario ends.
+// If /scale/ adds clients, the new clients fill the last room before they create the next room.
 type RoomBroadcastScenarioParams struct {
 	ServerType     string `json:"serverType"`
 	UID            string `json:"userID"`
 	RoomMaxMembers int    `json:"roomMaxMembers"`
-	// 単位は秒。
+	// The unit is seconds.
 	RoomTTL int `json:"roomTTL"`
-	// サーバーが broadcast をまとめる間隔（ミリ秒）。0 の場合、サーバーはまとめない。
+	// The interval at which the server merges broadcasts, in milliseconds. If the value is 0, the server does not merge them.
 	BroadcastInterval int `json:"broadcastInterval"`
-	// 1 クライアントが 1 秒に送る broadcast の数。
+	// The number of broadcasts that one client sends in one second.
 	MessagesPerSec float64 `json:"messagesPerSec"`
-	// 1 メッセージのバイト数。
+	// The size of one message in bytes.
 	MessageSize int  `json:"messageSize"`
 	Reliable    bool `json:"reliable"`
-	// 接続、Room の作成、Room への参加のタイムアウト（秒）。
+	// The timeout to connect, to create a room, and to join a room, in seconds.
 	OpTimeout int `json:"opTimeout"`
 
-	// Servers は UDP サーバーの host:port の一覧。空でない場合、Room を順番に各サーバーへ割り当てる。
+	// Servers is the list of UDP servers (host:port). If it is not empty, the scenario assigns the rooms to the servers in turn.
 	Servers []string `json:"servers"`
-	// 全 bot での Room の番号は RoomOffset + RoomStride * (bot 内の Room の番号)。
+	// The room number across all bots is RoomOffset + RoomStride * (the room number in this bot).
 	RoomOffset int `json:"roomOffset"`
 	RoomStride int `json:"roomStride"`
 }
 
 type roomBroadcastRoom struct {
-	// ready は roomID が決まると閉じる。
+	// The owner closes ready after it sets roomID.
 	ready  chan struct{}
 	roomID string
 	joined atomic.Int64
 }
 
-// roomBroadcastRooms はシナリオの実行ごとの Room の一覧。
+// roomBroadcastRooms contains the rooms of the current scenario run.
 var roomBroadcastRooms = struct {
 	sync.Mutex
 	gp    *GlobalParams
@@ -114,7 +114,7 @@ func NewRoomBroadcastScenario() Scenario {
 	}
 }
 
-// // // // // インターフェースの実装 // // // // //
+// // // // // Interface Functions // // // // //
 func (s *RoomBroadcastScenario) GetUserID() string {
 	return s.params.UID
 }
@@ -152,7 +152,7 @@ func (s *RoomBroadcastScenario) Run(gp *GlobalParams) error {
 }
 
 func (s *RoomBroadcastScenario) OnIdle() {
-	// 何もしない。
+	// Do nothing.
 }
 
 func (s *RoomBroadcastScenario) OnScenarioEnd() error {
@@ -160,7 +160,7 @@ func (s *RoomBroadcastScenario) OnScenarioEnd() error {
 	return nil
 }
 
-// // // // // 接続 // // // // //
+// // // // // Connection // // // // //
 func (s *RoomBroadcastScenario) isOwner() bool {
 	return s.index%s.params.RoomMaxMembers == 0
 }
@@ -169,7 +169,7 @@ func (s *RoomBroadcastScenario) opTimeout() time.Duration {
 	return time.Duration(s.params.OpTimeout) * time.Second
 }
 
-// targetServer はこの Room を置くサーバーを返す。指定がない場合は空文字を返す。
+// targetServer returns the server for this room. It returns an empty string if there is no target.
 func (s *RoomBroadcastScenario) targetServer() string {
 	p := s.params
 	if !s.isOwner() || len(p.Servers) == 0 {
@@ -179,7 +179,7 @@ func (s *RoomBroadcastScenario) targetServer() string {
 	return p.Servers[roomNumber%len(p.Servers)]
 }
 
-// getEndpoint は HTTP サーバーからエンドポイントを取得する。HTTP サーバーは UDP サーバーをランダムに選ぶ。
+// getEndpoint gets an endpoint from the HTTP server. The HTTP server selects a UDP server at random.
 func (s *RoomBroadcastScenario) getEndpoint() (string, *bot_client.Credentials, error) {
 	target := s.targetServer()
 	httpClient := bot_client.NewHTTPClient(s.gp.Host, s.GetUserID())
@@ -260,7 +260,7 @@ func (s *RoomBroadcastScenario) connect() error {
 	}
 }
 
-// notifyLatest は v をブロックせずに送る。受信されていない古い値は置き換える。
+// notifyLatest sends v and does not block. It replaces an old value that no goroutine received.
 func notifyLatest[T any](ch chan T, v T) {
 	for {
 		select {
@@ -275,7 +275,7 @@ func notifyLatest[T any](ch chan T, v T) {
 	}
 }
 
-// // // // // シナリオのループ // // // // //
+// // // // // Scenario loop // // // // //
 func (s *RoomBroadcastScenario) loop() {
 	defer func() {
 		s.client.Disconnect()
@@ -283,7 +283,7 @@ func (s *RoomBroadcastScenario) loop() {
 	}()
 
 	if !s.enterRoom() {
-		// Room に入れないクライアントは、接続だけを保つ。
+		// A client that cannot join a room only keeps its connection.
 		select {
 		case <-s.stop:
 		case <-s.offline:
@@ -362,7 +362,7 @@ func (s *RoomBroadcastScenario) joinRoom() bool {
 
 func (s *RoomBroadcastScenario) broadcastLoop() {
 	interval := time.Duration(float64(time.Second) / s.params.MessagesPerSec)
-	// 送信の時刻をクライアントごとにずらす。
+	// Start each client at a different time.
 	first := time.NewTimer(rand.N(interval))
 	defer first.Stop()
 	select {

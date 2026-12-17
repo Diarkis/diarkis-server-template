@@ -24,15 +24,15 @@ const (
 
 var roomBroadcastErrorNames = [roomBroadcastErrKindCount]string{"connect", "create", "join", "response", "offline"}
 
-// 単位は秒。
+// The unit is seconds.
 var roomBroadcastLatencyBuckets = []float64{0.01, 0.025, 0.05, 0.075, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1, 2.5, 5}
 
-// roomBroadcastMetrics は RoomBroadcast シナリオのクライアント側メトリクス。
-// 値はプロセスの起動からの累積。受信数が多いので、値を個別に保持しない。
+// roomBroadcastMetrics contains the client metrics of the RoomBroadcast scenario.
+// The counters and the latency values are totals from the start of the process.
 type roomBroadcastMetrics struct {
 	sent     atomic.Uint64
 	received atomic.Uint64
-	// expected は届くはずのメッセージ数。送信ごとに、その時点の Room の人数を足す。
+	// expected is the number of messages that the clients must receive. Each send adds the current number of room members.
 	expected atomic.Uint64
 	errors   [roomBroadcastErrKindCount]atomic.Uint64
 
@@ -40,7 +40,7 @@ type roomBroadcastMetrics struct {
 	joined    atomic.Int64
 	rooms     atomic.Int64
 
-	// latencyBuckets[i] は roomBroadcastLatencyBuckets[i] 以下で、1 つ前の境界より大きい値の数。最後の要素は +Inf。
+	// latencyBuckets[i] counts the values that are more than the previous limit and not more than roomBroadcastLatencyBuckets[i]. The last element is +Inf.
 	latencyBuckets []atomic.Uint64
 	latencySumNano atomic.Int64
 }
@@ -129,5 +129,5 @@ func (m *roomBroadcastMetrics) Print() {
 }
 
 func (m *roomBroadcastMetrics) Stop() {
-	// 止めるループはない。
+	// There is no loop to stop.
 }

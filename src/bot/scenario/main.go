@@ -131,18 +131,18 @@ func setup() error {
 	return nil
 }
 
-// clientPool は実行中のシナリオのクライアントを保持する。
+// clientPool holds the clients of the running scenario.
 type clientPool struct {
 	sync.Mutex
 	clients []*scenarios.Scenario
 	wg      sync.WaitGroup
-	// spawning は、クライアントの作成を 1 つずつ順番に行うためのロック。
+	// spawning is a lock. Only one spawn call creates clients at a time.
 	spawning sync.Mutex
 }
 
 var pool atomic.Pointer[clientPool]
 
-// reserve はクライアントの枠を howmany まで増やし、追加する index の範囲を返す。
+// reserve increases the number of client slots to howmany. It returns the range of the new indexes.
 func (p *clientPool) reserve(howmany int) (from, to int, err error) {
 	p.Lock()
 	defer p.Unlock()
@@ -161,7 +161,7 @@ func (p *clientPool) set(i int, client *scenarios.Scenario) {
 	p.clients[i] = client
 }
 
-// spawn は index が from 以上 to 未満のクライアントを作り、シナリオを実行する。
+// spawn creates the clients from index from to index to-1 and runs the scenario on each client.
 func (p *clientPool) spawn(from, to int) {
 	p.spawning.Lock()
 	defer p.spawning.Unlock()
@@ -232,7 +232,7 @@ func start() error {
 	}
 	pool.Store(p)
 	defer pool.Store(nil)
-	// bot のクライアントを作る。
+	// create bot clients
 	p.spawn(from, to)
 
 	// wait for "duration" time if it's set. mainly used for looping scenario
@@ -289,7 +289,7 @@ func run() error {
 	return nil
 }
 
-// scale は実行中のシナリオのクライアント数を howmany まで増やす。
+// scale increases the number of clients in the running scenario to howmany.
 func scale(howmany int) error {
 	p := pool.Load()
 	if !running.Load() || p == nil {
@@ -312,7 +312,7 @@ func stop() error {
 }
 
 func main() {
-	// log.Setup を呼ばないと、エラーログが出力されない。
+	// Without log.Setup, the bot does not write error logs.
 	dlog.Setup("")
 	ss = &ScenarioSettings{HowMany: -1, Interval: -1, Duration: -1}
 	isServerMode := util.GetEnv("BOT_SERVER_MODE")
