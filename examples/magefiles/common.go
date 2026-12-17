@@ -30,7 +30,7 @@ var currDir string
 // rootDir is defined in each sample.
 // const rootDir = "../.."
 
-const diarkisCLIHost = "v3.builder.diarkis.io"
+const diarkisCLIHost = "v4.builder.diarkis.io"
 
 func init() {
 	if runtime.GOOS == "windows" {

@@ -232,7 +232,7 @@ func build(buildCfg string) error {
 		return err
 	}
 
-	return sh.RunV(diarkisCli, "build", "-c", buildCfg, "--host", "v3.builder.diarkis.io")
+	return sh.RunV(diarkisCli, "build", "-c", buildCfg, "--host", "v4.builder.diarkis.io")
 }
 
 func extractDocRefs(data []byte, dest string) error {
