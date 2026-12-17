@@ -39,6 +39,11 @@ spec:
               mountPath: /bin/tools/configs
       nodeSelector:
         cloud.google.com/private-node: "true"
+      tolerations:
+        - key: kubernetes.io/arch
+          operator: Equal
+          value: arm64
+          effect: NoSchedule
       volumes:
         - name: mars-conf
           configMap:

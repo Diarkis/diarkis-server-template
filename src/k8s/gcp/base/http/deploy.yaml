@@ -80,6 +80,11 @@ spec:
               containerPort: 7000
       nodeSelector:
         cloud.google.com/private-node: "true"
+      tolerations:
+        - key: kubernetes.io/arch
+          operator: Equal
+          value: arm64
+          effect: NoSchedule
       volumes:
         - name: http-conf
           configMap:
