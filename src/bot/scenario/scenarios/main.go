@@ -85,6 +85,8 @@ var ScenarioFactoryList map[string]func() Scenario = map[string]func() Scenario{
 	"Ticket":  NewTicketScenario,
 	"Session": NewSessionScenario,
 	"DM":      NewDMScenario,
+
+	"RoomBroadcast": NewRoomBroadcastScenario,
 }
 
 type ApiParamAttributes struct {

@@ -162,6 +162,29 @@ func handleCancel(w http.ResponseWriter, r *http.Request) {
 
 }
 
+// handleScale increases the number of clients in the running scenario to the specified total.
+func handleScale(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		HowMany int `json:"howmany"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := scale(req.HowMany); err != nil {
+		logger.Error("Failed to scale the scenario. %v", err)
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+
+	fmt.Fprintf(w, "Scaling to %d clients\n", req.HowMany)
+}
+
 func handleListReport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "POST")
@@ -271,6 +294,7 @@ func listen() error {
 	http.Handle("/", String("hello"))
 	http.HandleFunc("/run/", handleRun)
 	http.HandleFunc("/runs/", handleBulkRun)
+	http.HandleFunc("/scale/", handleScale)
 	http.HandleFunc("/stop/", handleCancel)
 	http.HandleFunc("/report/list/", handleListReport)
 	http.HandleFunc("/report/download/", handleDownloadReport)

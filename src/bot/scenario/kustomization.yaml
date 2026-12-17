@@ -20,3 +20,4 @@ configMapGenerator:
       - config/ticket.json
       - config/session.json
       - config/dm.json
+      - config/room_broadcast.json

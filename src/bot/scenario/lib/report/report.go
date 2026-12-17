@@ -649,6 +649,11 @@ var allMetrics = []MetricsCollector{
 	customMetrics,
 }
 
+// RegisterCollector adds a collector for one scenario to the report. Call it from init, before a scenario starts.
+func RegisterCollector(c MetricsCollector) {
+	allMetrics = append(allMetrics, c)
+}
+
 func PrintAllMetrics() {
 	for _, metrics := range allMetrics {
 		metrics.Print()

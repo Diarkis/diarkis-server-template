@@ -17,6 +17,7 @@ import (
 	"github.com/Diarkis/diarkis-server-template/bot/scenario/scenarios"
 
 	"github.com/Diarkis/diarkis/client/go/udp"
+	dlog "github.com/Diarkis/diarkis/log"
 	"github.com/Diarkis/diarkis/util"
 )
 
@@ -130,22 +131,50 @@ func setup() error {
 	return nil
 }
 
-func start() error {
-	report.ResetAllMetrics()
+// clientPool holds the clients of the running scenario.
+type clientPool struct {
+	sync.Mutex
+	clients []*scenarios.Scenario
+	wg      sync.WaitGroup
+	// spawning lets only one spawn call create clients at a time.
+	spawning sync.Mutex
+}
 
-	clients := make([]*scenarios.Scenario, gp.HowMany)
-	// create bot clients
-	var wg sync.WaitGroup
-	wg.Add(gp.HowMany)
-	for i := 0; i <= gp.HowMany-1; i++ {
+var pool atomic.Pointer[clientPool]
+
+// reserve increases the number of client slots to howmany. It returns the range of the new indexes.
+func (p *clientPool) reserve(howmany int) (from, to int, err error) {
+	p.Lock()
+	defer p.Unlock()
+	from = len(p.clients)
+	if howmany < from {
+		return 0, 0, util.NewError("Clients cannot be removed. current:%d howmany:%d", from, howmany)
+	}
+	p.clients = append(p.clients, make([]*scenarios.Scenario, howmany-from)...)
+	p.wg.Add(howmany - from)
+	return from, howmany, nil
+}
+
+func (p *clientPool) set(i int, client *scenarios.Scenario) {
+	p.Lock()
+	defer p.Unlock()
+	p.clients[i] = client
+}
+
+// spawn creates the clients from index from to index to-1 and runs the scenario on each client.
+func (p *clientPool) spawn(from, to int) {
+	p.spawning.Lock()
+	defer p.spawning.Unlock()
+	for i := from; i < to; i++ {
 		if !running.Load() {
 			logger.Warn("Scenario is stopped in the middle of the client creation")
+			p.wg.Add(i - to)
 			break
 		}
 		go func(i int) {
-			defer wg.Done()
+			defer p.wg.Done()
 			scenarioClient := (*scenarioFactory)()
-			clients[i] = &scenarioClient
+			p.set(i, &scenarioClient)
 
 			// set scenario params
 			scenarioParamsBytes, _ := gp.GenerateParams(i)
@@ -191,10 +220,24 @@ func start() error {
 		}(i)
 		time.Sleep(time.Duration(gp.Interval) * time.Millisecond)
 	}
+}
+
+func start() error {
+	report.ResetAllMetrics()
+
+	p := &clientPool{}
+	from, to, err := p.reserve(gp.HowMany)
+	if err != nil {
+		return err
+	}
+	pool.Store(p)
+	defer pool.Store(nil)
+	// create bot clients
+	p.spawn(from, to)
 
 	// wait for "duration" time if it's set. mainly used for looping scenario
 	if gp.Duration <= 0 {
-		wg.Wait()
+		p.wg.Wait()
 	} else {
 		for i := 0; i < gp.Duration; i++ {
 			if !running.Load() {
@@ -206,12 +249,14 @@ func start() error {
 	}
 
 	// loop again to call scenario end callback
-	for i := 0; i <= gp.HowMany-1; i++ {
-		if clients[i] == nil {
+	p.Lock()
+	for _, client := range p.clients {
+		if client == nil {
 			continue
 		}
-		(*clients[i]).OnScenarioEnd()
+		(*client).OnScenarioEnd()
 	}
+	p.Unlock()
 
 	report.StopAllMetrics()
 	if gp.Duration < report.Interval {
@@ -244,6 +289,20 @@ func run() error {
 	return nil
 }
 
+// scale increases the number of clients in the running scenario to howmany.
+func scale(howmany int) error {
+	p := pool.Load()
+	if !running.Load() || p == nil {
+		return util.NewError("Scenario is not running.")
+	}
+	from, to, err := p.reserve(howmany)
+	if err != nil {
+		return err
+	}
+	go p.spawn(from, to)
+	return nil
+}
+
 func stop() error {
 	if !running.CompareAndSwap(true, false) {
 		return util.NewError("Scenario is not running.")
@@ -253,6 +312,8 @@ func stop() error {
 }
 
 func main() {
+	// Without log.Setup, the bot does not write error logs.
+	dlog.Setup("")
 	ss = &ScenarioSettings{HowMany: -1, Interval: -1, Duration: -1}
 	isServerMode := util.GetEnv("BOT_SERVER_MODE")
 	configPath := util.GetEnv("BOT_CONFIG")
