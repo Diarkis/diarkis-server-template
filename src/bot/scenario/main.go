@@ -136,7 +136,7 @@ type clientPool struct {
 	sync.Mutex
 	clients []*scenarios.Scenario
 	wg      sync.WaitGroup
-	// spawning is a lock. Only one spawn call creates clients at a time.
+	// spawning lets only one spawn call create clients at a time.
 	spawning sync.Mutex
 }
 

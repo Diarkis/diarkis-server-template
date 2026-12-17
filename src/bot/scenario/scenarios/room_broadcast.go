@@ -24,14 +24,14 @@ const (
 	// The first 8 bytes of a message contain the send time in Unix nanoseconds.
 	roomBroadcastHeaderSize = 8
 	roomBroadcastMaxRetry   = 3
-	// The maximum number of times that an owner gets an endpoint to find the target server.
+	// An owner requests an endpoint at most this many times to find the target server.
 	roomBroadcastMaxEndpointTry = 50
 )
 
 // RoomBroadcastScenarioParams contains the parameters of the RoomBroadcast scenario.
 //
-// The clients join the rooms in index order. Each room has RoomMaxMembers clients. The first client of a room is the owner.
-// Each client sends broadcasts from the time it joins a room until the scenario ends.
+// The clients join the rooms in index order. Each room has a maximum of RoomMaxMembers clients. The first client of a room is the owner.
+// Each client broadcasts messages from the time it joins a room until the scenario ends.
 // If /scale/ adds clients, the new clients fill the last room before they create the next room.
 type RoomBroadcastScenarioParams struct {
 	ServerType     string `json:"serverType"`
@@ -39,9 +39,9 @@ type RoomBroadcastScenarioParams struct {
 	RoomMaxMembers int    `json:"roomMaxMembers"`
 	// The unit is seconds.
 	RoomTTL int `json:"roomTTL"`
-	// The interval at which the server merges broadcasts, in milliseconds. If the value is 0, the server does not merge them.
+	// The interval at which the server merges messages, in milliseconds. If the value is 0, the server does not merge them.
 	BroadcastInterval int `json:"broadcastInterval"`
-	// The number of broadcasts that one client sends in one second.
+	// The number of messages that one client broadcasts in one second.
 	MessagesPerSec float64 `json:"messagesPerSec"`
 	// The size of one message in bytes.
 	MessageSize int  `json:"messageSize"`
@@ -49,7 +49,7 @@ type RoomBroadcastScenarioParams struct {
 	// The timeout to connect, to create a room, and to join a room, in seconds.
 	OpTimeout int `json:"opTimeout"`
 
-	// Servers is the list of UDP servers (host:port). If it is not empty, the scenario assigns the rooms to the servers in turn.
+	// Servers is the list of UDP servers in the host:port format. If it is not empty, the scenario assigns the rooms to the servers in turn.
 	Servers []string `json:"servers"`
 	// The room number across all bots is RoomOffset + RoomStride * (the room number in this bot).
 	RoomOffset int `json:"roomOffset"`
@@ -283,7 +283,7 @@ func (s *RoomBroadcastScenario) loop() {
 	}()
 
 	if !s.enterRoom() {
-		// A client that cannot join a room only keeps its connection.
+		// A client that fails to create or join a room keeps its connection until the scenario ends.
 		select {
 		case <-s.stop:
 		case <-s.offline:
@@ -362,7 +362,7 @@ func (s *RoomBroadcastScenario) joinRoom() bool {
 
 func (s *RoomBroadcastScenario) broadcastLoop() {
 	interval := time.Duration(float64(time.Second) / s.params.MessagesPerSec)
-	// Start each client at a different time.
+	// Each client waits for a random time before its first message.
 	first := time.NewTimer(rand.N(interval))
 	defer first.Stop()
 	select {
