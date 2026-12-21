@@ -9,6 +9,16 @@ patches:
   - path: tcp/deploy.yaml
 #- path: ns.yaml
 
+images:
+  - name: asia-northeast1-docker.pkg.dev/__GCP_PROJECT_ID__/diarkis/udp
+    newTag: dev0
+  - name: asia-northeast1-docker.pkg.dev/__GCP_PROJECT_ID__/diarkis/tcp
+    newTag: dev0
+  - name: asia-northeast1-docker.pkg.dev/__GCP_PROJECT_ID__/diarkis/mars
+    newTag: dev0
+  - name: asia-northeast1-docker.pkg.dev/__GCP_PROJECT_ID__/diarkis/http
+    newTag: dev0
+
 configMapGenerator:
   - behavior: replace
     files:
