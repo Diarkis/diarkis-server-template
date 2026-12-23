@@ -12,3 +12,9 @@ const ListCmd = 11
 
 // ClaimCmd calls matching.ClaimMatchmaking on the server.
 const ClaimCmd = 12
+
+// UpdateCmd calls matching.UpdateHostProps on the server.
+const UpdateCmd = 13
+
+// DisbandCmd calls matching.DisbandMatchmakingHost on the server.
+const DisbandCmd = 14

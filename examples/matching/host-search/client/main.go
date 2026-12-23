@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -224,6 +227,10 @@ func (c *client) handleOnResponseUDP(ver uint8, cmd uint16, status uint8, payloa
 		c.handleListResponse(status, payload)
 	case common.ClaimCmd:
 		c.handleClaimResponse(status, payload)
+	case common.UpdateCmd:
+		c.handleUpdateResponse(status, payload)
+	case common.DisbandCmd:
+		c.handleDisbandResponse(status, payload)
 	}
 }
 
@@ -233,7 +240,7 @@ func (c *client) handleOnPushUDP(ver uint8, cmd uint16, payload []byte) {
 		case util.CmdMMWait:
 			logger.Info("PUSH room ready (CmdMMWait). room:%s", payload)
 			return
-		case util.CmdMMClaim, util.CmdMMLeave, util.CmdMMHostChange:
+		case util.CmdMMClaim, util.CmdMMLeave, util.CmdMMHostChange, util.CmdMMRemove:
 			return
 		}
 	}
@@ -250,6 +257,9 @@ func (c *client) setupMatchMaker() {
 	})
 	c.mm.OnHostChangePush(func(userID string) {
 		logger.Info("PUSH host changed (CmdMMHostChange). new host:%s", userID)
+	})
+	c.mm.OnDisbandPush(func(push *pmm.DisbandMatchmakingPush) {
+		logger.Info("PUSH room disbanded (CmdMMRemove). room:%s profile:%s message:%q", push.RoomID, push.ProfileID, push.Message)
 	})
 }
 
@@ -274,8 +284,67 @@ func (c *client) handleHostResponse(status uint8, payload []byte) {
 	var res common.HostResult
 	_ = json.Unmarshal(payload, &res)
 	logger.Info("HOST ok. ret0 = %q", res.Ret0)
-	// Stay connected so that the room stays searchable. Press Ctrl+C to quit.
-	logger.Info("hosting... press Ctrl+C to quit")
+	// Stay connected so that the room stays searchable.
+	logger.Info("hosting... type `update <level>` or `disband`, or press Ctrl+C to quit")
+	go c.readHostCommands()
+}
+
+// readHostCommands reads the commands typed by the host while hosting.
+func (c *client) readHostCommands() {
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) == 0 {
+			continue
+		}
+		switch fields[0] {
+		case "update":
+			if len(fields) != 2 {
+				logger.Warn("usage: update <level>")
+				continue
+			}
+			level, err := strconv.Atoi(fields[1])
+			if err != nil || level < 0 {
+				logger.Warn("invalid level: %s", fields[1])
+				continue
+			}
+			c.sendUpdate(level)
+		case "disband":
+			c.sendDisband()
+		default:
+			logger.Warn("unknown command: %s (update <level> / disband)", fields[0])
+		}
+	}
+}
+
+func (c *client) sendUpdate(level int) {
+	logger.Info("UPDATE level:%d", level)
+	b, _ := json.Marshal(common.UpdateParams{Level: level})
+	c.uc.RSend(common.AppVersion, common.UpdateCmd, b)
+}
+
+func (c *client) handleUpdateResponse(status uint8, payload []byte) {
+	if status != server.Ok {
+		logger.Warn("UPDATE failed: %s", payload)
+		return
+	}
+	var res common.UpdateResult
+	_ = json.Unmarshal(payload, &res)
+	logger.Info("UPDATE ok. level:%d -> %d", res.OldLevel, res.NewLevel)
+}
+
+func (c *client) sendDisband() {
+	logger.Info("DISBAND profile:%s", c.profile)
+	b, _ := json.Marshal(common.DisbandParams{ProfileID: c.profile})
+	c.uc.RSend(common.AppVersion, common.DisbandCmd, b)
+}
+
+func (c *client) handleDisbandResponse(status uint8, payload []byte) {
+	if status != server.Ok {
+		logger.Warn("DISBAND failed: %s", payload)
+		return
+	}
+	logger.Info("DISBAND ok. press Ctrl+C to quit")
 }
 
 func (c *client) sendList() {

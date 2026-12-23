@@ -38,6 +38,22 @@ type ClaimResult struct {
 	MemberIDs []string `json:"memberIDs"`
 }
 
+// UpdateParams is the payload of UpdateCmd.
+type UpdateParams struct {
+	Level int `json:"level"`
+}
+
+// UpdateResult is the response of UpdateCmd.
+type UpdateResult struct {
+	OldLevel int `json:"oldLevel"`
+	NewLevel int `json:"newLevel"`
+}
+
+// DisbandParams is the payload of DisbandCmd.
+type DisbandParams struct {
+	ProfileID string `json:"profileID"`
+}
+
 // CommandError is the response body when a command fails.
 type CommandError struct {
 	Message string `json:"msg"`

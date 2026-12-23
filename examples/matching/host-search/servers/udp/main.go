@@ -36,6 +36,8 @@ func main() {
 	diarkisexec.SetServerCommandHandler(common.AppVersion, common.HostCmd, handleHost)
 	diarkisexec.SetServerCommandHandler(common.AppVersion, common.ListCmd, handleList)
 	diarkisexec.SetServerCommandHandler(common.AppVersion, common.ClaimCmd, handleClaim)
+	diarkisexec.SetServerCommandHandler(common.AppVersion, common.UpdateCmd, handleUpdate)
+	diarkisexec.SetServerCommandHandler(common.AppVersion, common.DisbandCmd, handleDisband)
 
 	diarkisexec.StartDiarkis()
 }
@@ -133,6 +135,61 @@ func handleClaim(ver uint8, cmd uint16, payload []byte, userData *user.User, nex
 		userData.ServerRespond(b, ver, cmd, server.Ok, true)
 		next(nil)
 	})
+}
+
+// handleUpdate calls matching.UpdateHostProps to change the level of the hosted room.
+func handleUpdate(ver uint8, cmd uint16, payload []byte, userData *user.User, next func(error)) {
+	var params common.UpdateParams
+	if err := json.Unmarshal(payload, &params); err != nil {
+		respondError(userData, ver, cmd, fmt.Errorf("fail to parse payload. %w", err), next)
+		return
+	}
+
+	var res common.UpdateResult
+	// The function receives the current props and returns the new props.
+	// Returning false cancels the update.
+	err := matching.UpdateHostProps(userData, func(currentProps map[string]int) (map[string]int, bool) {
+		newProps := make(map[string]int, len(currentProps))
+		for k, v := range currentProps {
+			newProps[k] = v
+		}
+		res.OldLevel = currentProps["level"]
+		res.NewLevel = params.Level
+		newProps["level"] = params.Level
+		return newProps, true
+	})
+	if err != nil {
+		respondError(userData, ver, cmd, fmt.Errorf("UpdateHostProps failed. %w", err), next)
+		return
+	}
+	logger.Info("UpdateHostProps user:%s level:%d -> %d", userData.ID, res.OldLevel, res.NewLevel)
+
+	b, _ := json.Marshal(res)
+	userData.ServerRespond(b, ver, cmd, server.Ok, true)
+	next(nil)
+}
+
+// handleDisband calls matching.DisbandMatchmakingHost to remove the hosted room from matchmaking.
+func handleDisband(ver uint8, cmd uint16, payload []byte, userData *user.User, next func(error)) {
+	var params common.DisbandParams
+	if err := json.Unmarshal(payload, &params); err != nil {
+		respondError(userData, ver, cmd, fmt.Errorf("fail to parse payload. %w", err), next)
+		return
+	}
+
+	err := matching.DisbandMatchmakingHost(userData, &matching.DisbandMatchmakingHostParams{
+		ProfileID: params.ProfileID,
+		// Sent to the room members when the room is disbanded.
+		Message: []byte(userData.ID + " disbanded the room"),
+	})
+	if err != nil {
+		respondError(userData, ver, cmd, fmt.Errorf("DisbandMatchmakingHost failed. %w", err), next)
+		return
+	}
+	logger.Info("DisbandMatchmakingHost user:%s profile:%s", userData.ID, params.ProfileID)
+
+	userData.ServerRespond(nil, ver, cmd, server.Ok, true)
+	next(nil)
 }
 
 func respondError(userData *user.User, ver uint8, cmd uint16, err error, next func(error)) {
