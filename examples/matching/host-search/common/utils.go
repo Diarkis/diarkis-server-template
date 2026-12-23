@@ -26,6 +26,18 @@ type ListParams struct {
 	HowMany   int      `json:"howMany"`
 }
 
+// ClaimParams is the payload of ClaimCmd.
+type ClaimParams struct {
+	RoomID string `json:"roomID"`
+}
+
+// ClaimResult is the response of ClaimCmd.
+type ClaimResult struct {
+	RoomID    string   `json:"roomID"`
+	OwnerID   string   `json:"ownerID"`
+	MemberIDs []string `json:"memberIDs"`
+}
+
 // CommandError is the response body when a command fails.
 type CommandError struct {
 	Message string `json:"msg"`

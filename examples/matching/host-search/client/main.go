@@ -17,9 +17,12 @@ import (
 	"time"
 
 	"github.com/Diarkis/diarkis-server-template/examples/matching/host-search/common"
+	"github.com/Diarkis/diarkis/client/go/modules/matchmaker"
 	"github.com/Diarkis/diarkis/client/go/udp"
 	"github.com/Diarkis/diarkis/log"
+	pmm "github.com/Diarkis/diarkis/proto/go/matching"
 	"github.com/Diarkis/diarkis/server"
+	"github.com/Diarkis/diarkis/util"
 )
 
 var logger = log.New("CLI")
@@ -37,12 +40,13 @@ func run() int {
 		flagHost       = flag.String("host", "127.0.0.1:7000", "the address of the HTTP server")
 		flagUID        = flag.String("uid", "", "the unique identifier of the client like user ID")
 		flagClientKey  = flag.String("clientKey", "", "the client key to authenticate with the server")
-		flagMode       = flag.String("mode", "", "host: create a room with HostMatchmaking / list: search rooms with ListMatchmaking")
+		flagMode       = flag.String("mode", "", "host: create a room (HostMatchmaking) / list: search rooms (ListMatchmaking) / join: join a room (ClaimMatchmaking)")
 		flagProfile    = flag.String("profile", "LevelMatch", "The matching profile to use. [LevelMatch, LevelMatchExact]")
-		flagLevel      = flag.Int("userLevel", 1, "host: the level of the room / list: the level to search around")
-		flagRange      = flag.Int("range", 0, "list: search levels from userLevel-range to userLevel+range")
+		flagLevel      = flag.Int("userLevel", 1, "host: the level of the room / list, join: the level to search around")
+		flagRange      = flag.Int("range", 0, "list, join: search levels from userLevel-range to userLevel+range")
 		flagMaxMembers = flag.Int("maxMembers", 2, "host: the max members of the room")
-		flagHowMany    = flag.Int("howMany", 10, "list: max number of results")
+		flagHowMany    = flag.Int("howMany", 10, "list, join: max number of results")
+		flagRoomID     = flag.String("roomID", "", "join: the room ID to join (RoomID in the list result). If empty, search rooms and join the first one found")
 	)
 	var flagTags multiString
 	flag.Var(&flagTags, "tag", "The matching tag to use. Can be set multiple times.")
@@ -52,7 +56,7 @@ func run() int {
 
 	flag.Parse()
 
-	if *flagUID == "" || (*flagMode != "host" && *flagMode != "list") || *flagLevel < 0 || *flagRange < 0 {
+	if *flagUID == "" || (*flagMode != "host" && *flagMode != "list" && *flagMode != "join") || *flagLevel < 0 || *flagRange < 0 {
 		flag.Usage()
 		return 1
 	}
@@ -65,6 +69,7 @@ func run() int {
 		levelRange: *flagRange,
 		maxMembers: uint16(*flagMaxMembers),
 		howMany:    *flagHowMany,
+		roomID:     *flagRoomID,
 		tags:       flagTags,
 	}
 
@@ -86,6 +91,7 @@ func run() int {
 
 type client struct {
 	uc         *udp.Client
+	mm         *matchmaker.MatchMaker
 	uid        string
 	mode       string
 	profile    string
@@ -93,6 +99,7 @@ type client struct {
 	levelRange int
 	maxMembers uint16
 	howMany    int
+	roomID     string
 	tags       []string
 }
 
@@ -190,9 +197,16 @@ func (c *client) connectUDP(addr string, sid []byte, key []byte, iv []byte, mack
 
 func (c *client) handleOnConnectUDP() {
 	logger.Info("Connected UDP")
+	c.setupMatchMaker()
 	switch c.mode {
 	case "host":
 		c.sendHost()
+	case "join":
+		if c.roomID != "" {
+			c.sendClaim(c.roomID)
+			return
+		}
+		c.sendList()
 	case "list":
 		c.sendList()
 	}
@@ -208,12 +222,35 @@ func (c *client) handleOnResponseUDP(ver uint8, cmd uint16, status uint8, payloa
 		c.handleHostResponse(status, payload)
 	case common.ListCmd:
 		c.handleListResponse(status, payload)
+	case common.ClaimCmd:
+		c.handleClaimResponse(status, payload)
 	}
 }
 
 func (c *client) handleOnPushUDP(ver uint8, cmd uint16, payload []byte) {
-	// Print every push so that we can see what the server sends while hosting.
+	if ver == util.CmdBuiltInVer {
+		switch cmd {
+		case util.CmdMMWait:
+			logger.Info("PUSH room ready (CmdMMWait). room:%s", payload)
+			return
+		case util.CmdMMClaim, util.CmdMMLeave, util.CmdMMHostChange:
+			return
+		}
+	}
 	logger.Info("UDP onPush ver:%d cmd:%d payload:%q", ver, cmd, payload)
+}
+
+func (c *client) setupMatchMaker() {
+	c.mm = matchmaker.NewMatchMakerAsUDP(c.uc)
+	c.mm.OnClaimPush(func(push *pmm.ClaimMatchmakingPush) {
+		logger.Info("PUSH member joined (CmdMMClaim). uid:%s profile:%s message:%q", push.UID, push.ProfileID, push.Message)
+	})
+	c.mm.OnLeavePush(func(push *pmm.LeaveMatchmakingPush) {
+		logger.Info("PUSH member left (CmdMMLeave). uid:%s profile:%s message:%q", push.UID, push.ProfileID, push.Message)
+	})
+	c.mm.OnHostChangePush(func(userID string) {
+		logger.Info("PUSH host changed (CmdMMHostChange). new host:%s", userID)
+	})
 }
 
 func (c *client) sendHost() {
@@ -255,17 +292,15 @@ func (c *client) sendList() {
 }
 
 func (c *client) handleListResponse(status uint8, payload []byte) {
-	defer func() {
-		time.Sleep(time.Second)
-		c.uc.Disconnect()
-	}()
 	if status != server.Ok {
 		logger.Warn("LIST failed: %s", payload)
+		c.disconnectLater()
 		return
 	}
 	var results []map[string]any
 	if err := json.Unmarshal(payload, &results); err != nil {
 		logger.Error("fail to parse list result. %v (%s)", err, payload)
+		c.disconnectLater()
 		return
 	}
 	logger.Info("LIST ok. %d room(s) found", len(results))
@@ -273,6 +308,37 @@ func (c *client) handleListResponse(status uint8, payload []byte) {
 		pretty, _ := json.MarshalIndent(r, "  ", "  ")
 		fmt.Printf("  [%d] %s\n", i, pretty)
 	}
+
+	if c.mode == "join" && len(results) > 0 {
+		if roomID, ok := results[0]["RoomID"].(string); ok {
+			c.sendClaim(roomID)
+			return
+		}
+	}
+	c.disconnectLater()
+}
+
+func (c *client) sendClaim(roomID string) {
+	logger.Info("CLAIM room:%s", roomID)
+	b, _ := json.Marshal(common.ClaimParams{RoomID: roomID})
+	c.uc.RSend(common.AppVersion, common.ClaimCmd, b)
+}
+
+func (c *client) handleClaimResponse(status uint8, payload []byte) {
+	if status != server.Ok {
+		logger.Warn("CLAIM failed: %s", payload)
+		c.disconnectLater()
+		return
+	}
+	var res common.ClaimResult
+	_ = json.Unmarshal(payload, &res)
+	logger.Info("CLAIM ok. room:%s owner:%s members:%v", res.RoomID, res.OwnerID, res.MemberIDs)
+	logger.Info("joined... press Ctrl+C to quit")
+}
+
+func (c *client) disconnectLater() {
+	time.Sleep(time.Second)
+	c.uc.Disconnect()
 }
 
 func getAuthInfo(url string, clientKey string) map[string]interface{} {

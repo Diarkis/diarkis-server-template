@@ -9,3 +9,6 @@ const HostCmd = 10
 
 // ListCmd calls matching.ListMatchmaking on the server.
 const ListCmd = 11
+
+// ClaimCmd calls matching.ClaimMatchmaking on the server.
+const ClaimCmd = 12

@@ -14,7 +14,9 @@ Host/Search は、ユーザーが部屋を作り、ほかのユーザーがそ�
 
 - 部屋を作ったユーザーがホストになります。
 - 部屋は、プロファイル・タグ・プロパティの条件で検索できるようになります。
-- ほかのユーザーは、条件に合う部屋の一覧を受け取り、その中から部屋を選びます。
+- ほかのユーザーは、条件に合う部屋の一覧を受け取り、その中から部屋を選んで入ります。
+- 満員になった部屋は、検索に出なくなります。
+- ホストが抜けたとき、ほかにメンバーがいれば、残ったメンバーが新しいホストになります。
 - ホストが抜けて部屋が空になると、部屋はマッチングから削除されます。
 
 ### Ticket との違い
@@ -26,14 +28,7 @@ Host/Search は、ユーザーが部屋を作り、ほかのユーザーがそ�
 | マッチのしかた   | ユーザーが一覧から部屋を選ぶ               | 条件に合うユーザー同士を自動でマッチさせる     |
 | 向いている使い方 | ロビーやルーム一覧から入る部屋を選ぶゲーム | ランクマッチなど、すぐに対戦相手を決めるゲーム |
 
-## プロファイルとプロパティ
-
-どちらも `map[string]int` で書きますが、数字の意味が違います。
-
-|              | 意味                     | 例                                         | 書く場所                                             |
-| ------------ | ------------------------ | ------------------------------------------ | ---------------------------------------------------- |
-| プロファイル | 検索のルール (刻み幅)    | `{"level": 10}` = level を 10 刻みに分ける | HTTP サーバー (`matching.Define`)                    |
-| プロパティ   | 部屋や検索条件の実際の値 | `{"level": 15}` = この部屋は level 15      | UDP サーバー (`HostMatchmaking` / `ListMatchmaking`) |
+## プロファイル
 
 このサンプルでは、次の **(2)** つのプロファイルを定義しています。
 
@@ -86,20 +81,22 @@ Host/Search は、ユーザーが部屋を作り、ほかのユーザーがそ�
 
 クライアントは `-mode` で動きを切り替えます。
 
-| `-mode` | 動き                                                                              |
-| ------- | --------------------------------------------------------------------------------- |
-| `host`  | 部屋を作ります。部屋を残すため、接続したままになります。`Ctrl+C` で終了できます。 |
-| `list`  | 部屋を検索し、結果を表示して終了します。                                          |
+| `-mode` | 動き                                                                                                                                                            |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`  | 部屋を作ります。部屋を残すため、接続したままになります。`Ctrl+C` で終了できます。                                                                               |
+| `list`  | 部屋を検索し、結果を表示して終了します。                                                                                                                        |
+| `join`  | 部屋に入ります。`-roomID` で入る部屋を指定できます。指定しないときは、検索して最初に見つかった部屋に入ります。接続したままになります。`Ctrl+C` で終了できます。 |
 
-| オプション    | 使う `-mode` | 内容                                                        |
-| ------------- | ------------ | ----------------------------------------------------------- |
-| `-uid`        | 両方         | ユーザー ID                                                 |
-| `-profile`    | 両方         | プロファイル (`LevelMatch` / `LevelMatchExact`)             |
-| `-userLevel`  | 両方         | `host`: 部屋の level / `list`: 検索の中心の level           |
-| `-tag`        | 両方         | タグ。複数回指定できます。                                  |
-| `-maxMembers` | `host`       | 部屋の最大人数                                              |
-| `-range`      | `list`       | `userLevel - range` から `userLevel + range` まで検索します |
-| `-howMany`    | `list`       | 結果の最大件数                                              |
+| オプション    | 使う `-mode`   | 内容                                                                                       |
+| ------------- | -------------- | ------------------------------------------------------------------------------------------ |
+| `-uid`        | すべて         | ユーザー ID                                                                                |
+| `-profile`    | すべて         | プロファイル (`LevelMatch` / `LevelMatchExact`)                                            |
+| `-userLevel`  | すべて         | `host`: 部屋の level / `list`・`join`: 検索の中心の level                                  |
+| `-tag`        | すべて         | タグ。複数回指定できます。                                                                 |
+| `-maxMembers` | `host`         | 部屋の最大人数                                                                             |
+| `-range`      | `list`・`join` | `userLevel - range` から `userLevel + range` まで検索します                                |
+| `-howMany`    | `list`・`join` | 結果の最大件数                                                                             |
+| `-roomID`     | `join`         | 入る部屋の ID (`list` の結果の `RoomID`)。指定しないときは、最初に見つかった部屋に入ります |
 
 ## シナリオ 1: 部屋を作って検索 (`LevelMatch`)
 
@@ -109,7 +106,7 @@ Host/Search は、ユーザーが部屋を作り、ほかのユーザーがそ�
 # user-1 (Terminal 1)
 > ./remote_bin/cli -uid user-1 -mode host -userLevel 15
 HOST profile:LevelMatch level:15 maxMembers:2 tags:[]
-UDP onPush ver:1 cmd:200 payload:"a6f15ec086d76f407f0000011fa5000000000000000000000000"
+PUSH room ready (CmdMMWait). room:a6f15ec086d76f407f0000011fa5000000000000000000000000
 HOST ok. ret0 = "a6f15ec086d76f407f0000011fa5000000000000000000000000"
 hosting... press Ctrl+C to quit
 ```
@@ -175,3 +172,171 @@ Ctrl+C
 > ./remote_bin/cli -uid user-2 -mode list -userLevel 14 -range 1 -profile LevelMatchExact
 LIST ok. 0 room(s) found
 ```
+
+## シナリオ 3: 部屋に入る、オーナーの変更を確認する (`-mode join`)
+
+シナリオ 2 の後に続ける場合は、user-1 を `Ctrl+C` で終了してから始めてください。
+
+**1. user-1 が level 15 の部屋を作る**
+
+```sh
+# user-1 (Terminal 1)
+> ./remote_bin/cli -uid user-1 -mode host -userLevel 15
+HOST ok. ret0 = "89f3d2b5a59f9f187f0000011fa5000000000000000000000000"
+hosting... press Ctrl+C to quit
+```
+
+**2. user-2 が部屋を探して入る**
+
+```sh
+# user-2 (Terminal 2)
+> ./remote_bin/cli -uid user-2 -mode join -userLevel 13 -range 3
+LIST ok. 1 room(s) found
+CLAIM room:89f3d2b5a59f9f187f0000011fa5000000000000000000000000
+CLAIM ok. room:89f3d2b5a59f9f187f0000011fa5000000000000000000000000 owner:user-1 members:[user-1 user-2]
+joined... press Ctrl+C to quit
+PUSH member joined (CmdMMClaim). uid:user-2 profile:LevelMatch message:"user-2 joined"
+```
+
+```sh
+# user-1 (Terminal 1)
+PUSH member joined (CmdMMClaim). uid:user-2 profile:LevelMatch message:"user-2 joined"
+```
+
+**3. user-3 が検索する**
+
+部屋は満員 (`-maxMembers` は 2) なので、見つかりません。
+
+```sh
+# user-3 (Terminal 3)
+> ./remote_bin/cli -uid user-3 -mode list -userLevel 13 -range 3
+LIST ok. 0 room(s) found
+```
+
+**4. user-2 が抜ける**
+
+```sh
+# user-2 (Terminal 2)
+Ctrl+C
+```
+
+```sh
+# user-1 (Terminal 1)
+PUSH member left (CmdMMLeave). uid:user-2 profile:LevelMatch message:""
+```
+
+**5. user-3 がもう一度検索する**
+
+空きができたので、部屋がまた見つかります。
+
+```sh
+# user-3 (Terminal 3)
+> ./remote_bin/cli -uid user-3 -mode list -userLevel 13 -range 3
+LIST ok. 1 room(s) found
+```
+
+> 検索結果への反映は、最大 10 秒ほど遅れることがあります。見つからない場合は、少し待ってからもう一度検索してください。
+
+**6. user-2 がもう一度部屋に入る**
+
+```sh
+# user-2 (Terminal 2)
+> ./remote_bin/cli -uid user-2 -mode join -userLevel 13 -range 3
+CLAIM ok. room:89f3d2b5a59f9f187f0000011fa5000000000000000000000000 owner:user-1 members:[user-1 user-2]
+```
+
+**7. user-1 (ホスト) が抜ける**
+
+```sh
+# user-1 (Terminal 1)
+Ctrl+C
+```
+
+```sh
+# user-2 (Terminal 2)
+PUSH member left (CmdMMLeave). uid:user-1 profile:LevelMatch message:""
+PUSH host changed (CmdMMHostChange). new host:user-2
+```
+
+> 部屋に残ったメンバーがいるので、部屋は削除されず、user-2 が新しいホストになります。
+
+**8. user-3 が検索する**
+
+同じ部屋が、ホストが user-2 に変わって見つかります。
+
+```sh
+# user-3 (Terminal 3)
+> ./remote_bin/cli -uid user-3 -mode list -userLevel 13 -range 3
+LIST ok. 1 room(s) found
+  [0] {
+    "CurrentMembers": 1,
+    "MaxMembers": 2,
+    "OwnerID": "user-2",
+    "RoomID": "89f3d2b5a59f9f187f0000011fa5000000000000000000000000"
+    ...
+  }
+```
+
+## シナリオ 4: 一覧から部屋を選んで入る (`-roomID`)
+
+シナリオ 3 の後に続ける場合は、全員を `Ctrl+C` で終了してから始めてください。
+
+**1. user-1 と user-3 が、それぞれ level 15 の部屋を作る**
+
+```sh
+# user-1 (Terminal 1)
+> ./remote_bin/cli -uid user-1 -mode host -userLevel 15
+HOST ok. ret0 = "95f3d4fad4744cc07f0000011fa5000000000000000000000000"
+```
+
+```sh
+# user-3 (Terminal 3)
+> ./remote_bin/cli -uid user-3 -mode host -userLevel 15
+HOST ok. ret0 = "3cf3d4ff1334b0687f0000011fa5000000000000000000000000"
+```
+
+**2. user-2 が部屋の一覧を見る**
+
+2 つの部屋が見つかります。
+
+```sh
+# user-2 (Terminal 2)
+> ./remote_bin/cli -uid user-2 -mode list -userLevel 13 -range 3
+LIST ok. 2 room(s) found
+  [0] {
+    "CreatedAt": 1798014850,
+    "CurrentMembers": 1,
+    "MaxMembers": 2,
+    "OwnerID": "user-1",
+    "RoomID": "95f3d4fad4744cc07f0000011fa5000000000000000000000000"
+    ...
+  }
+  [1] {
+    "CreatedAt": 1798014868,
+    "CurrentMembers": 1,
+    "MaxMembers": 2,
+    "OwnerID": "user-3",
+    "RoomID": "3cf3d4ff1334b0687f0000011fa5000000000000000000000000"
+    ...
+  }
+```
+
+**3. user-2 が、user-3 の部屋を選んで入る**
+
+一覧の `RoomID` を `-roomID` に指定します。
+
+```sh
+# user-2 (Terminal 2)
+> ./remote_bin/cli -uid user-2 -mode join -roomID 3cf3d4ff1334b0687f0000011fa5000000000000000000000000
+CLAIM room:3cf3d4ff1334b0687f0000011fa5000000000000000000000000
+CLAIM ok. room:3cf3d4ff1334b0687f0000011fa5000000000000000000000000 owner:user-3 members:[user-3 user-2]
+joined... press Ctrl+C to quit
+```
+
+```sh
+# user-3 (Terminal 3)
+PUSH member joined (CmdMMClaim). uid:user-2 profile:LevelMatch message:"user-2 joined"
+```
+
+> 一覧では user-1 の部屋が先に並んでいますが、`-roomID` で指定した user-3 の部屋に入ります。
+> `-roomID` を指定しないときは、シナリオ 3 のように一覧の最初の部屋に入ります。

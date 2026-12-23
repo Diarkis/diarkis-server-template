@@ -35,6 +35,7 @@ func main() {
 
 	diarkisexec.SetServerCommandHandler(common.AppVersion, common.HostCmd, handleHost)
 	diarkisexec.SetServerCommandHandler(common.AppVersion, common.ListCmd, handleList)
+	diarkisexec.SetServerCommandHandler(common.AppVersion, common.ClaimCmd, handleClaim)
 
 	diarkisexec.StartDiarkis()
 }
@@ -101,6 +102,34 @@ func handleList(ver uint8, cmd uint16, payload []byte, userData *user.User, next
 			respondError(userData, ver, cmd, fmt.Errorf("fail to encode results. %w", err), next)
 			return
 		}
+		userData.ServerRespond(b, ver, cmd, server.Ok, true)
+		next(nil)
+	})
+}
+
+// handleClaim calls matching.ClaimMatchmaking to join the room found by ListMatchmaking.
+func handleClaim(ver uint8, cmd uint16, payload []byte, userData *user.User, next func(error)) {
+	var params common.ClaimParams
+	if err := json.Unmarshal(payload, &params); err != nil {
+		respondError(userData, ver, cmd, fmt.Errorf("fail to parse payload. %w", err), next)
+		return
+	}
+
+	claimParams := &matching.ClaimMatchmakingParams{
+		RoomID: params.RoomID,
+		// Broadcast to the room members when the user joins.
+		Message: []byte(userData.ID + " joined"),
+	}
+
+	// The result comes back in the callback, so respond and call next() inside it.
+	matching.ClaimMatchmaking(userData, claimParams, func(roomID string, ownerID string, memberIDs []string, err error) {
+		if err != nil {
+			respondError(userData, ver, cmd, fmt.Errorf("ClaimMatchmaking failed. %w", err), next)
+			return
+		}
+		logger.Info("ClaimMatchmaking user:%s room:%s -> owner:%s members:%v", userData.ID, roomID, ownerID, memberIDs)
+
+		b, _ := json.Marshal(common.ClaimResult{RoomID: roomID, OwnerID: ownerID, MemberIDs: memberIDs})
 		userData.ServerRespond(b, ver, cmd, server.Ok, true)
 		next(nil)
 	})
